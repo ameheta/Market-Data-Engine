@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 from tkcalendar import DateEntry
 from datetime import datetime
 from typing import Callable, Optional
+import threading
 
 
 class AppUI:
@@ -12,33 +13,25 @@ class AppUI:
         # ==============================
         self.root = tk.Tk()
         self.root.title("Market Data Engine")
-        self.root.geometry("420x280")
+        self.root.geometry("400x260")
         self.root.resizable(False, False)
 
-        # ==============================
-        # CALLBACK FUNCTION
-        # ==============================
-        self.callback: Optional[Callable] = callback
+        self.callback = callback
 
         # ==============================
-        # UI ELEMENTS
+        # FROM DATE
         # ==============================
         tk.Label(self.root, text="📅 FROM DATE", font=("Arial", 10, "bold")).pack(pady=5)
 
-        self.from_date = DateEntry(
-            self.root,
-            date_pattern="yyyy-mm-dd",
-            width=15
-        )
+        self.from_date = DateEntry(self.root, date_pattern="yyyy-mm-dd", width=15)
         self.from_date.pack()
 
+        # ==============================
+        # TO DATE
+        # ==============================
         tk.Label(self.root, text="📅 TO DATE", font=("Arial", 10, "bold")).pack(pady=5)
 
-        self.to_date = DateEntry(
-            self.root,
-            date_pattern="yyyy-mm-dd",
-            width=15
-        )
+        self.to_date = DateEntry(self.root, date_pattern="yyyy-mm-dd", width=15)
         self.to_date.pack()
 
         # ==============================
@@ -48,13 +41,13 @@ class AppUI:
         self.progress.pack(pady=15)
 
         # ==============================
-        # STATUS LABEL
+        # STATUS
         # ==============================
         self.status = tk.Label(self.root, text="Idle", fg="blue")
         self.status.pack()
 
         # ==============================
-        # START BUTTON
+        # BUTTON
         # ==============================
         self.start_btn = tk.Button(
             self.root,
@@ -64,10 +57,10 @@ class AppUI:
             fg="white",
             width=20
         )
-        self.start_btn.pack(pady=10)
+        self.start_btn.pack(pady=15)
 
     # ==============================
-    # START BUTTON ACTION
+    # START
     # ==============================
     def start(self):
         try:
@@ -78,15 +71,31 @@ class AppUI:
                 messagebox.showerror("Error", "FROM date cannot be greater than TO date")
                 return
 
-            if self.callback:
-                self.status.config(text="Starting...", fg="green")
-                self.callback(start, end, self)
+            if not self.callback:
+                messagebox.showerror("Error", "No processing function attached")
+                return
+
+            self.start_btn.config(state="disabled")
+            self.status.config(text="Processing...", fg="green")
+
+            threading.Thread(target=self.run_engine, args=(start, end)).start()
 
         except Exception as e:
             messagebox.showerror("Error", f"Invalid Date\n{e}")
 
     # ==============================
-    # UPDATE PROGRESS
+    # ENGINE RUN
+    # ==============================
+    def run_engine(self, start, end):
+        try:
+            if self.callback:
+                self.callback(start, end, self)
+        finally:
+            self.start_btn.config(state="normal")
+            self.status.config(text="✅ Completed", fg="green")
+
+    # ==============================
+    # PROGRESS UPDATE
     # ==============================
     def update_progress(self, value: int, text: str):
         self.progress["value"] = value

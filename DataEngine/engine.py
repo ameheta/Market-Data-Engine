@@ -5,6 +5,8 @@
 
 from datetime import timedelta
 import os
+import time
+
 from downloader import download
 from utils import is_weekend, is_nse_holiday, get_save_folder
 from nse import process_nse_bhav, process_nse_index
@@ -27,13 +29,15 @@ def daterange(start_date, end_date):
 def safe_process(func, path, final, name):
     if not os.path.exists(path):
         log(f"⏭ Skipped (Missing File): {name}")
-        return
+        return False
 
     try:
         func(path, final)
         log(f"✅ Processed: {name}")
+        return True
     except Exception as e:
         log(f"❌ Error in {name}: {e}")
+        return False
 
 
 # ==============================
@@ -50,7 +54,7 @@ def run_with_ui(start, end, ui):
         percent = int((i / total) * 100)
 
         # ==============================
-        # 🔥 SKIP LOGIC (WEEKEND + HOLIDAY)
+        # SKIP WEEKEND / HOLIDAY
         # ==============================
         if is_weekend(dt):
             msg = f"⏭ Weekend: {dt.strftime('%d-%b')}"
@@ -67,7 +71,8 @@ def run_with_ui(start, end, ui):
         # ==============================
         # START PROCESS
         # ==============================
-        log(f"📅 Processing {dt.strftime('%d-%b-%Y')}")
+        date_str = dt.strftime('%d-%b-%Y')
+        log(f"📅 Processing {date_str}")
         ui.update_progress(percent, f"Processing {dt.strftime('%d-%b')}")
 
         dt1 = dt.strftime("%d%m%Y")
@@ -89,35 +94,54 @@ def run_with_ui(start, end, ui):
             "bse_bhav": f"https://www.bseindia.com/bsedata/newbhavcopy/bhavcopy{dt2}_CSV.ZIP"
         }
 
-        # ==============================
-        # DOWNLOAD FILES
-        # ==============================
         paths = {}
         status = {}
 
+        # ==============================
+        # DOWNLOAD FILES
+        # ==============================
         for k, url in urls.items():
+
             ext = ".zip" if "ZIP" in url else ".csv"
             path = os.path.join(folder, f"{k}_{dt1}{ext}")
+
+            # 🔥 SKIP IF ALREADY EXISTS
+            if os.path.exists(path):
+                log(f"⏭ Already exists: {k}")
+                status[k] = True
+                paths[k] = path
+                continue
 
             success = download(url, path)
 
             paths[k] = path
             status[k] = success
 
+            # 🔥 Prevent NSE blocking
+            time.sleep(1)
+
         # ==============================
-        # PROCESS FILES (SAFE)
+        # PROCESS FILES
         # ==============================
+        results = []
+
         if status.get("nse_bhav"):
-            safe_process(process_nse_bhav, paths["nse_bhav"], final, "NSE Bhav")
+            results.append(safe_process(process_nse_bhav, paths["nse_bhav"], final, "NSE Bhav"))
 
         if status.get("nse_index"):
-            safe_process(process_nse_index, paths["nse_index"], final, "NSE Index")
+            results.append(safe_process(process_nse_index, paths["nse_index"], final, "NSE Index"))
 
         if status.get("bse_index"):
-            safe_process(process_bse_index, paths["bse_index"], final, "BSE Index")
+            results.append(safe_process(process_bse_index, paths["bse_index"], final, "BSE Index"))
 
         if status.get("bse_bhav"):
-            safe_process(process_bse_bhav, paths["bse_bhav"], final, "BSE Bhav")
+            results.append(safe_process(process_bse_bhav, paths["bse_bhav"], final, "BSE Bhav"))
+
+        # ==============================
+        # DAILY SUMMARY
+        # ==============================
+        success_count = sum(1 for r in results if r)
+        log(f"📊 {date_str} → {success_count}/4 files processed")
 
     # ==============================
     # COMPLETE

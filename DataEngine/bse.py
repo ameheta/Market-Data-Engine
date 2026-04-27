@@ -8,7 +8,7 @@ import pandas as pd
 import os
 import zipfile
 import shutil
-from utils import extract_date_from_name
+from utils import extract_date_from_name, clean_dataframe
 
 
 # ==============================
@@ -17,7 +17,9 @@ from utils import extract_date_from_name
 def process_bse_index(file_path, save_folder):
     try:
         df = pd.read_csv(file_path)
-        df.columns = df.columns.str.strip()
+
+        # ✅ CLEAN DATA
+        df = clean_dataframe(df)
 
         date = extract_date_from_name(file_path)
         if date is None:
@@ -26,10 +28,23 @@ def process_bse_index(file_path, save_folder):
 
         df["Date"] = date
 
-        final = df[[
+        # Handle possible column variations
+        rename_map = {
+            "Turnover (Rs. Cr.)": "Turnover (Rs.Cr.)",
+        }
+        df.rename(columns=rename_map, inplace=True)
+
+        required_cols = [
             "Index Name", "Date", "Open", "High", "Low", "Close",
             "Volume(Cr.)", "Turnover (Rs.Cr.)", "P/E", "P/B"
-        ]]
+        ]
+
+        missing = [c for c in required_cols if c not in df.columns]
+        if missing:
+            print(f"❌ Missing columns in BSE Index: {missing}")
+            return
+
+        final = df[required_cols]
 
         output = os.path.join(save_folder, f"BSE_Indices_{date}.csv")
         final.to_csv(output, index=False)
@@ -41,13 +56,13 @@ def process_bse_index(file_path, save_folder):
 
 
 # ==============================
-# BSE BHAVCOPY PROCESS (FIXED)
+# BSE BHAVCOPY PROCESS (FINAL)
 # ==============================
 def process_bse_bhav(zip_path, save_folder):
     try:
         temp = os.path.join(save_folder, "temp")
 
-        # 🔥 IMPORTANT FIX: CLEAN TEMP FOLDER
+        # 🔥 CLEAN TEMP FOLDER
         if os.path.exists(temp):
             shutil.rmtree(temp)
 
@@ -60,7 +75,7 @@ def process_bse_bhav(zip_path, save_folder):
             z.extractall(temp)
 
         # ==============================
-        # FIND CSV FILE
+        # FIND CSV
         # ==============================
         csv_files = [f for f in os.listdir(temp) if f.lower().endswith(".csv")]
 
@@ -69,20 +84,18 @@ def process_bse_bhav(zip_path, save_folder):
             return
 
         csv_path = os.path.join(temp, csv_files[0])
-
         print(f"📂 Using CSV: {csv_path}")
 
         # ==============================
-        # LOAD DATA
+        # LOAD + CLEAN DATA
         # ==============================
         df = pd.read_csv(csv_path)
-        df.columns = df.columns.str.strip()
+        df = clean_dataframe(df)
 
         # ==============================
-        # EXTRACT DATE FROM ZIP NAME
+        # DATE FROM FILE NAME
         # ==============================
         date = extract_date_from_name(zip_path)
-
         if date is None:
             print(f"❌ Date extraction failed: {zip_path}")
             return
@@ -90,17 +103,33 @@ def process_bse_bhav(zip_path, save_folder):
         df["DATE"] = date
 
         # ==============================
-        # FINAL FORMAT
+        # NORMALIZE COLUMN NAMES
+        # ==============================
+        rename_map = {
+            "No. of Shares": "No of Shares",
+            "No of Shares": "No of Shares",
+            "Turnover (Rs.)": "Turnover",
+            "Turnover": "Turnover",
+            "No_trades": "no_trades",
+            "No Trades": "no_trades",
+            "Trades": "no_trades",
+            "Perc_Del_Qty": "perc_del_qty",
+            "Perc_del_qty": "perc_del_qty",
+        }
+
+        df.rename(columns=rename_map, inplace=True)
+
+        # ==============================
+        # REQUIRED FORMAT
         # ==============================
         required_cols = [
             "Sc_code", "DATE", "Open", "High", "Low", "Close",
             "No of Shares", "Turnover", "no_trades", "perc_del_qty"
         ]
 
-        # Validate columns
         missing = [col for col in required_cols if col not in df.columns]
         if missing:
-            print(f"❌ Missing columns: {missing}")
+            print(f"❌ Missing columns in BSE Bhav: {missing}")
             return
 
         final = df[required_cols]
@@ -114,7 +143,7 @@ def process_bse_bhav(zip_path, save_folder):
         print(f"✅ BSE Bhav Saved: {output}")
 
         # ==============================
-        # CLEAN TEMP AFTER USE
+        # CLEAN TEMP
         # ==============================
         shutil.rmtree(temp)
 
